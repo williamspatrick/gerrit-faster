@@ -5,7 +5,7 @@ use enum_map::{Enum, EnumMap};
 use std::collections::HashMap;
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Enum)]
 pub enum TimeInterval {
     Under24Hours,
     Under72Hours,
@@ -15,6 +15,25 @@ pub enum TimeInterval {
 }
 
 impl TimeInterval {
+    pub const ALL: [TimeInterval; 5] = [
+        TimeInterval::Under24Hours,
+        TimeInterval::Under72Hours,
+        TimeInterval::Under2Weeks,
+        TimeInterval::Under8Weeks,
+        TimeInterval::Over8Weeks,
+    ];
+
+    /// Stable string representation used by the JSON API.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TimeInterval::Under24Hours => "under_24_hours",
+            TimeInterval::Under72Hours => "under_72_hours",
+            TimeInterval::Under2Weeks => "under_2_weeks",
+            TimeInterval::Under8Weeks => "under_8_weeks",
+            TimeInterval::Over8Weeks => "over_8_weeks",
+        }
+    }
+
     pub fn from_timestamp(timestamp: DateTime<Utc>) -> Self {
         let now = Utc::now();
         let duration = now.signed_duration_since(timestamp);

@@ -202,6 +202,14 @@ impl GerritConnection for Connection {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn test_connection() -> Connection {
+    Connection {
+        username: "test-user".to_string(),
+        password: "test-password".to_string(),
+    }
+}
+
 pub fn new() -> Connection {
     Connection {
         username: std::env::var("GERRIT_USERNAME")

@@ -44,11 +44,25 @@ impl std::fmt::Debug for ReviewState {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Enum, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Enum, Debug)]
 pub enum NextStepOwner {
     Author,
     Community,
     Maintainer,
+}
+
+impl NextStepOwner {
+    pub const ALL: [NextStepOwner; 3] =
+        [Self::Author, Self::Community, Self::Maintainer];
+
+    /// Stable string representation used by the JSON API.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            NextStepOwner::Author => "author",
+            NextStepOwner::Community => "community",
+            NextStepOwner::Maintainer => "maintainer",
+        }
+    }
 }
 
 impl From<ReviewState> for NextStepOwner {

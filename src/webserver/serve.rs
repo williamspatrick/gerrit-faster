@@ -12,9 +12,8 @@ use axum::{
 };
 use tower::ServiceBuilder;
 
-pub async fn serve(context: ServiceContext, port: u16) {
-    // build our application with a route
-    let app = Router::new()
+pub fn router(context: ServiceContext) -> Router {
+    Router::new()
         .route("/bot/health", get(health))
         .route("/bot", get(root))
         .route("/bot/report", get(report_overall))
@@ -23,7 +22,13 @@ pub async fn serve(context: ServiceContext, port: u16) {
         .route("/bot/review-status/{id}", get(review_status))
         .route("/bot/style.css", get(css))
         .route("/bot/user/{*usernames}", get(report_users))
-        .layer(ServiceBuilder::new().layer(Extension(context)));
+        .nest("/bot/api/v1", crate::webserver::api::router())
+        .layer(ServiceBuilder::new().layer(Extension(context)))
+}
+
+pub async fn serve(context: ServiceContext, port: u16) {
+    // build our application with a route
+    let app = router(context);
 
     // run it
     let addr = format!("0.0.0.0:{}", port);

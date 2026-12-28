@@ -14,6 +14,7 @@ pub mod gerrit {
     pub mod data;
 }
 pub mod webserver {
+    pub mod api;
     pub mod serve;
     pub mod templates;
 }

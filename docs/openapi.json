@@ -1,0 +1,676 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "gerrit-faster JSON API",
+    "version": "1.0.0",
+    "description": "Machine-readable JSON counterpart to the HTML pages served under /bot. The HTML interface is unchanged; everything under /bot/api/v1 returns application/json and is versioned by the v1 prefix.\n\nSemantics and limitations:\n- This API exposes only changes currently tracked by the bot: open (status NEW), non-WIP, non-RFC Gerrit changes it has synced. Changes that are merged, abandoned, WIP, or no longer tracked are absent, and lookups for them return 404.\n- No authentication is required or performed.\n- All list filters accept repeated query parameters (?project=a&project=b) and comma-separated values (?project=a,b).\n- Filters that exist in the HTML UI's JavaScript are query arguments here: the company-change toggle (🏢 button) maps to include_company_changes / company_only, the collapsible sections per next-step owner map to next_step_owner, and the per-interval sections map to time_interval on GET /changes. The per-card hide button and the theme toggle are ephemeral presentation state and intentionally have no API equivalent. Note the HTML report tables count company-specific changes even while their cards are hidden, so include_company_changes defaults to true; set it to false to reproduce exactly the visible cards on the HTML report pages, or company_only=true for only company-specific changes.\n- Every error response uses ErrorResponse: {\"error\": {\"code\": \"...\", \"message\": \"...\"}} with code not_found (404) or invalid_parameter (400).\n- Timestamps are RFC 3339 / ISO 8601 UTC strings (format: date-time).\n- HTML equivalents: /bot/report -> GET /bot/api/v1/report, /bot/report-by-repo -> GET /bot/api/v1/report-by-repo, /bot/report/{projects} and /bot/user/{usernames} -> GET /bot/api/v1/report?project=...&owner=... and GET /bot/api/v1/changes, /bot/review-status/{id} -> GET /bot/api/v1/review-status/{id} (or /bot/api/v1/changes/{id} for the full change)."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Same host and port as the HTML UI (default port 3000)"
+    }
+  ],
+  "tags": [
+    { "name": "health", "description": "Service health" },
+    { "name": "changes", "description": "Tracked Gerrit changes and their review state" },
+    { "name": "reports", "description": "Aggregated counts by next-step owner, time interval, and repository" },
+    { "name": "schema", "description": "This API specification" }
+  ],
+  "paths": {
+    "/bot/api/v1/health": {
+      "get": {
+        "tags": ["health"],
+        "summary": "Health check",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Service is up",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthResponse" },
+                "example": { "status": "ok" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot/api/v1/changes": {
+      "get": {
+        "tags": ["changes"],
+        "summary": "List tracked changes",
+        "description": "Returns tracked changes matching all supplied filters (logical AND across different parameters, OR within one multi-valued parameter), sorted by `updated` descending with change-number ascending as tie-breaker so pagination is stable. `total` counts all matches before pagination.",
+        "operationId": "listChanges",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectParam" },
+          { "$ref": "#/components/parameters/OwnerParam" },
+          { "$ref": "#/components/parameters/NextStepOwnerParam" },
+          { "$ref": "#/components/parameters/ReviewStateParam" },
+          { "$ref": "#/components/parameters/TimeIntervalParam" },
+          { "$ref": "#/components/parameters/IncludeCompanyChangesParam" },
+          { "$ref": "#/components/parameters/CompanyOnlyParam" },
+          { "$ref": "#/components/parameters/LimitParam" },
+          { "$ref": "#/components/parameters/OffsetParam" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching changes (one page)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChangeListResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/bot/api/v1/changes/{id}": {
+      "get": {
+        "tags": ["changes"],
+        "summary": "Get one tracked change",
+        "operationId": "getChange",
+        "parameters": [
+          { "$ref": "#/components/parameters/ChangeIdParam" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tracked change",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Change" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/bot/api/v1/review-status/{id}": {
+      "get": {
+        "tags": ["changes"],
+        "summary": "Get the review status of one change",
+        "description": "Focused subset of GET /bot/api/v1/changes/{id}, mirroring the HTML /bot/review-status/{id} page: who must act next and in what state the change is.",
+        "operationId": "getReviewStatus",
+        "parameters": [
+          { "$ref": "#/components/parameters/ChangeIdParam" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review status of the tracked change",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ReviewStatusResponse" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/bot/api/v1/report": {
+      "get": {
+        "tags": ["reports"],
+        "summary": "Report of changes by time interval and next-step owner",
+        "description": "The matrix behind the HTML /bot/report page. All five time intervals are always present (zero-filled). For each interval, counts are derived by the next step owner (the person/party who must act next, from the review state) and `change_numbers` lists the matching change numbers per owner; each count equals the length of its list. `totals` sums all intervals. With no parameters this is the overall report ('All Open'); project/owner parameters restrict it, e.g. ?project=openbmc/bmcweb or ?owner=alice (repeatable/comma-separated for several values). The company-change parameters apply to these counts too: by default they include company-specific changes exactly like the HTML table (whose 🏢 toggle only hides cards); include_company_changes=false restricts the counts to community changes, company_only=true to company-specific changes only.",
+        "operationId": "getReport",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectParam" },
+          { "$ref": "#/components/parameters/OwnerParam" },
+          { "$ref": "#/components/parameters/IncludeCompanyChangesParam" },
+          { "$ref": "#/components/parameters/CompanyOnlyParam" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-by-time-interval report",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OwnerTimeReportResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot/api/v1/report-by-repo": {
+      "get": {
+        "tags": ["reports"],
+        "summary": "Report of changes per repository",
+        "description": "The table behind the HTML /bot/report-by-repo page: one row per project that currently has tracked changes, sorted by project name, with counts by next-step owner. The optional owner parameter restricts to changes authored by those users. The company-change parameters select community vs company-specific changes (all included by default, as in the HTML table).",
+        "operationId": "getReportByRepo",
+        "parameters": [
+          { "$ref": "#/components/parameters/OwnerParam" },
+          { "$ref": "#/components/parameters/IncludeCompanyChangesParam" },
+          { "$ref": "#/components/parameters/CompanyOnlyParam" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-repository report",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RepoReportResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bot/api/v1/openapi.json": {
+      "get": {
+        "tags": ["schema"],
+        "summary": "This OpenAPI specification",
+        "operationId": "getOpenApiSpec",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 JSON document describing this API",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "additionalProperties": true }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "ChangeIdParam": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Change number (e.g. 42341), Change-Id (I…), or Gerrit internal ID (project~branch~I…).",
+        "schema": { "type": "string" },
+        "example": "42341"
+      },
+      "ProjectParam": {
+        "name": "project",
+        "in": "query",
+        "required": false,
+        "description": "Only changes in these Gerrit projects. Repeatable or comma-separated.",
+        "style": "form",
+        "explode": true,
+        "schema": { "type": "array", "items": { "type": "string" } },
+        "example": ["openbmc/bmcweb", "openbmc/pldm"]
+      },
+      "OwnerParam": {
+        "name": "owner",
+        "in": "query",
+        "required": false,
+        "description": "Only changes authored by these Gerrit usernames. Repeatable or comma-separated.",
+        "style": "form",
+        "explode": true,
+        "schema": { "type": "array", "items": { "type": "string" } },
+        "example": ["alice"]
+      },
+      "NextStepOwnerParam": {
+        "name": "next_step_owner",
+        "in": "query",
+        "required": false,
+        "description": "Only changes whose next step belongs to these owners: author (author must act), community (anyone may review), maintainer (maintainer review pending). Repeatable or comma-separated.",
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": { "$ref": "#/components/schemas/NextStepOwner" }
+        },
+        "example": ["community"]
+      },
+      "ReviewStateParam": {
+        "name": "review_state",
+        "in": "query",
+        "required": false,
+        "description": "Only changes in these review states, by their `kind` value. Repeatable or comma-separated.",
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": { "$ref": "#/components/schemas/ReviewStateKind" }
+        },
+        "example": ["community_review"]
+      },
+      "TimeIntervalParam": {
+        "name": "time_interval",
+        "in": "query",
+        "required": false,
+        "description": "Only changes whose current review state began within these age buckets (the interval sections on the HTML report pages). Repeatable or comma-separated. GET /changes only; reports always return all intervals.",
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": { "$ref": "#/components/schemas/TimeInterval" }
+        },
+        "example": ["under_24_hours"]
+      },
+      "IncludeCompanyChangesParam": {
+        "name": "include_company_changes",
+        "in": "query",
+        "required": false,
+        "description": "API equivalent of the 🏢 company-change toggle on the HTML report pages. If false, company-specific changes (see the `is_company_change` field on Change) are excluded — for GET /changes this reproduces exactly the cards visible by default in the HTML UI. Defaults to true, matching the HTML report tables, which count company-specific changes even while their cards are hidden.",
+        "schema": { "type": "boolean", "default": true },
+        "example": false
+      },
+      "CompanyOnlyParam": {
+        "name": "company_only",
+        "in": "query",
+        "required": false,
+        "description": "If true, only company-specific changes are selected. Combining company_only=true with include_company_changes=false is contradictory and returns 400 invalid_parameter.",
+        "schema": { "type": "boolean", "default": false },
+        "example": true
+      },
+      "LimitParam": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Maximum number of changes to return.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 },
+        "example": 100
+      },
+      "OffsetParam": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "description": "Number of matching changes to skip before returning results.",
+        "schema": { "type": "integer", "minimum": 0, "default": 0 },
+        "example": 0
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "A query parameter was missing a valid value (invalid_parameter).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "example": {
+              "error": {
+                "code": "invalid_parameter",
+                "message": "invalid limit '0': expected an integer between 1 and 1000"
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No tracked change (or no such API endpoint) matches the request (not_found).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "example": {
+              "error": {
+                "code": "not_found",
+                "message": "change '99999' not found"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok"] }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error"],
+        "properties": {
+          "error": { "$ref": "#/components/schemas/ErrorDetail" }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable error code.",
+            "enum": ["not_found", "invalid_parameter"]
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation of the failure."
+          }
+        }
+      },
+      "NextStepOwner": {
+        "type": "string",
+        "description": "Who must act next on a change, derived from its review state.",
+        "enum": ["author", "community", "maintainer"]
+      },
+      "TimeInterval": {
+        "type": "string",
+        "description": "Age bucket of a change, measured from when its current review state began.",
+        "enum": [
+          "under_24_hours",
+          "under_72_hours",
+          "under_2_weeks",
+          "under_8_weeks",
+          "over_8_weeks"
+        ]
+      },
+      "ChangeStatus": {
+        "type": "string",
+        "description": "Gerrit lifecycle status. Tracked changes are normally `new`.",
+        "enum": ["new", "merged", "abandoned"]
+      },
+      "ReviewStateKind": {
+        "type": "string",
+        "enum": [
+          "unknown",
+          "missing_ci",
+          "failing_ci",
+          "merge_conflict",
+          "pending_feedback",
+          "pending_comment_resolution",
+          "community_review",
+          "maintainer_review",
+          "ready_to_submit"
+        ]
+      },
+      "ReviewState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "label", "pending_feedback_from", "pending_comment_count"],
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/ReviewStateKind" },
+          "label": {
+            "type": "string",
+            "description": "Human-readable label, identical to the text on the HTML pages and in Discord (e.g. 'Awaiting Community Review')."
+          },
+          "pending_feedback_from": {
+            "type": ["string", "null"],
+            "description": "Username whose negative Code-Review feedback is pending. Non-null only when kind is pending_feedback."
+          },
+          "pending_comment_count": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Number of unresolved comments. Non-null only when kind is pending_comment_resolution."
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["username"],
+        "properties": {
+          "username": { "type": "string", "example": "alice" }
+        }
+      },
+      "Approval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["username", "value"],
+        "properties": {
+          "username": { "type": "string" },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Score given by this user under the parent label (e.g. -1, 0, +1, +2)."
+          }
+        }
+      },
+      "SubmitRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule_name", "status"],
+        "properties": {
+          "rule_name": { "type": "string", "example": "owners~OwnersSubmitRequirement" },
+          "status": {
+            "type": "string",
+            "enum": ["ok", "not_ready", "closed", "forced", "rule_error"]
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "number", "change_id", "project", "branch", "topic",
+          "subject", "owner", "status", "work_in_progress", "mergeable",
+          "insertions", "deletions", "unresolved_comment_count", "created",
+          "updated", "gerrit_url", "review_state", "review_state_updated",
+          "next_step_owner", "is_company_change", "labels",
+          "submit_records"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Gerrit internal ID (project~branch~change_id).",
+            "example": "openbmc/bmcweb~master~I0123456789abcdef0123456789abcdef01234"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gerrit change number, as used in URLs.",
+            "example": 42341
+          },
+          "change_id": {
+            "type": "string",
+            "description": "Gerrit Change-Id (I… hash in the commit message).",
+            "example": "I0123456789abcdef0123456789abcdef01234"
+          },
+          "project": { "type": "string", "example": "openbmc/bmcweb" },
+          "branch": { "type": "string", "example": "master" },
+          "topic": {
+            "type": "string",
+            "description": "Gerrit topic, empty string when unset.",
+            "example": ""
+          },
+          "subject": { "type": "string", "example": "Fixup XYZ handling" },
+          "owner": { "$ref": "#/components/schemas/Account" },
+          "status": { "$ref": "#/components/schemas/ChangeStatus" },
+          "work_in_progress": { "type": "boolean" },
+          "mergeable": { "type": "boolean" },
+          "insertions": { "type": "integer", "format": "int64" },
+          "deletions": { "type": "integer", "format": "int64" },
+          "unresolved_comment_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created": { "type": "string", "format": "date-time" },
+          "updated": { "type": "string", "format": "date-time" },
+          "gerrit_url": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://gerrit.openbmc.org/c/openbmc/bmcweb/+/42341"
+          },
+          "review_state": { "$ref": "#/components/schemas/ReviewState" },
+          "review_state_updated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the change entered its current review state; time intervals in reports are measured from here."
+          },
+          "next_step_owner": { "$ref": "#/components/schemas/NextStepOwner" },
+          "is_company_change": {
+            "type": "boolean",
+            "description": "True when the rejected-patterns config excludes this change's project/files, or its topic is `autobump`. These are the cards the HTML report pages hide behind the 🏢 toggle (CSS class `company-change`)."
+          },
+          "labels": {
+            "type": "object",
+            "description": "Gerrit labels (e.g. Code-Review, Verified) mapped to the approvals recorded under them.",
+            "additionalProperties": {
+              "type": "array",
+              "items": { "$ref": "#/components/schemas/Approval" }
+            }
+          },
+          "submit_records": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SubmitRecord" }
+          }
+        }
+      },
+      "ChangeListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["generated_at", "total", "limit", "offset", "changes"],
+        "properties": {
+          "generated_at": { "type": "string", "format": "date-time" },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Total number of changes matching the filters, before pagination."
+          },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
+          "offset": { "type": "integer", "minimum": 0 },
+          "changes": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Change" }
+          }
+        }
+      },
+      "ReviewStatusResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requested_id", "number", "project", "gerrit_url",
+          "review_state", "next_step_owner", "review_state_updated"
+        ],
+        "properties": {
+          "requested_id": {
+            "type": "string",
+            "description": "The identifier exactly as supplied in the request path."
+          },
+          "number": { "type": "integer", "format": "int64" },
+          "project": { "type": "string" },
+          "gerrit_url": { "type": "string", "format": "uri" },
+          "review_state": { "$ref": "#/components/schemas/ReviewState" },
+          "next_step_owner": { "$ref": "#/components/schemas/NextStepOwner" },
+          "review_state_updated": { "type": "string", "format": "date-time" }
+        }
+      },
+      "OwnerCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["author", "community", "maintainer"],
+        "properties": {
+          "author": { "type": "integer", "format": "int64", "minimum": 0 },
+          "community": { "type": "integer", "format": "int64", "minimum": 0 },
+          "maintainer": { "type": "integer", "format": "int64", "minimum": 0 }
+        }
+      },
+      "ChangeNumbersByOwner": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["author", "community", "maintainer"],
+        "properties": {
+          "author": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64", "minimum": 0 }
+          },
+          "community": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64", "minimum": 0 }
+          },
+          "maintainer": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64", "minimum": 0 }
+          }
+        }
+      },
+      "IntervalReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["interval", "counts", "change_numbers"],
+        "properties": {
+          "interval": { "$ref": "#/components/schemas/TimeInterval" },
+          "counts": { "$ref": "#/components/schemas/OwnerCounts" },
+          "change_numbers": { "$ref": "#/components/schemas/ChangeNumbersByOwner" }
+        }
+      },
+      "ReportFilters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["projects", "owners", "include_company_changes", "company_only"],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Projects the report was restricted to; empty means all projects."
+          },
+          "owners": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Authors the report was restricted to; empty means all authors."
+          },
+          "include_company_changes": {
+            "type": "boolean",
+            "description": "Whether company-specific changes were included in the counts (see the include_company_changes query parameter)."
+          },
+          "company_only": {
+            "type": "boolean",
+            "description": "Whether only company-specific changes were counted (see the company_only query parameter)."
+          }
+        }
+      },
+      "OwnerTimeReportResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["generated_at", "filters", "intervals", "totals"],
+        "properties": {
+          "generated_at": { "type": "string", "format": "date-time" },
+          "filters": { "$ref": "#/components/schemas/ReportFilters" },
+          "intervals": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "description": "One entry per time interval, in ascending age order, always present and zero-filled when empty.",
+            "items": { "$ref": "#/components/schemas/IntervalReport" }
+          },
+          "totals": { "$ref": "#/components/schemas/OwnerCounts" }
+        }
+      },
+      "RepoReportFilters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owners", "include_company_changes", "company_only"],
+        "properties": {
+          "owners": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Authors the report was restricted to; empty means all authors."
+          },
+          "include_company_changes": {
+            "type": "boolean",
+            "description": "Whether company-specific changes were included in the counts (see the include_company_changes query parameter)."
+          },
+          "company_only": {
+            "type": "boolean",
+            "description": "Whether only company-specific changes were counted (see the company_only query parameter)."
+          }
+        }
+      },
+      "RepoReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "counts"],
+        "properties": {
+          "project": { "type": "string", "example": "openbmc/bmcweb" },
+          "counts": { "$ref": "#/components/schemas/OwnerCounts" }
+        }
+      },
+      "RepoReportResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["generated_at", "filters", "repos"],
+        "properties": {
+          "generated_at": { "type": "string", "format": "date-time" },
+          "filters": { "$ref": "#/components/schemas/RepoReportFilters" },
+          "repos": {
+            "type": "array",
+            "description": "One entry per project with at least one tracked change, sorted by project name.",
+            "items": { "$ref": "#/components/schemas/RepoReport" }
+          }
+        }
+      }
+    }
+  }
+}
