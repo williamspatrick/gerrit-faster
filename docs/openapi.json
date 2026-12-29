@@ -13,8 +13,14 @@
   ],
   "tags": [
     { "name": "health", "description": "Service health" },
-    { "name": "changes", "description": "Tracked Gerrit changes and their review state" },
-    { "name": "reports", "description": "Aggregated counts by next-step owner, time interval, and repository" },
+    {
+      "name": "changes",
+      "description": "Tracked Gerrit changes and their review state"
+    },
+    {
+      "name": "reports",
+      "description": "Aggregated counts by next-step owner, time interval, and repository"
+    },
     { "name": "schema", "description": "This API specification" }
   ],
   "paths": {
@@ -71,9 +77,7 @@
         "tags": ["changes"],
         "summary": "Get one tracked change",
         "operationId": "getChange",
-        "parameters": [
-          { "$ref": "#/components/parameters/ChangeIdParam" }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/ChangeIdParam" }],
         "responses": {
           "200": {
             "description": "The tracked change",
@@ -93,15 +97,15 @@
         "summary": "Get the review status of one change",
         "description": "Focused subset of GET /bot/api/v1/changes/{id}, mirroring the HTML /bot/review-status/{id} page: who must act next and in what state the change is.",
         "operationId": "getReviewStatus",
-        "parameters": [
-          { "$ref": "#/components/parameters/ChangeIdParam" }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/ChangeIdParam" }],
         "responses": {
           "200": {
             "description": "Review status of the tracked change",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ReviewStatusResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStatusResponse"
+                }
               }
             }
           },
@@ -126,7 +130,9 @@
             "description": "Owner-by-time-interval report",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/OwnerTimeReportResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerTimeReportResponse"
+                }
               }
             }
           }
@@ -264,7 +270,12 @@
         "in": "query",
         "required": false,
         "description": "Maximum number of changes to return.",
-        "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 },
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 100
+        },
         "example": 100
       },
       "OffsetParam": {
@@ -377,7 +388,12 @@
       "ReviewState": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["kind", "label", "pending_feedback_from", "pending_comment_count"],
+        "required": [
+          "kind",
+          "label",
+          "pending_feedback_from",
+          "pending_comment_count"
+        ],
         "properties": {
           "kind": { "$ref": "#/components/schemas/ReviewStateKind" },
           "label": {
@@ -421,7 +437,10 @@
         "additionalProperties": false,
         "required": ["rule_name", "status"],
         "properties": {
-          "rule_name": { "type": "string", "example": "owners~OwnersSubmitRequirement" },
+          "rule_name": {
+            "type": "string",
+            "example": "owners~OwnersSubmitRequirement"
+          },
           "status": {
             "type": "string",
             "enum": ["ok", "not_ready", "closed", "forced", "rule_error"]
@@ -432,11 +451,28 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "id", "number", "change_id", "project", "branch", "topic",
-          "subject", "owner", "status", "work_in_progress", "mergeable",
-          "insertions", "deletions", "unresolved_comment_count", "created",
-          "updated", "gerrit_url", "review_state", "review_state_updated",
-          "next_step_owner", "is_company_change", "labels",
+          "id",
+          "number",
+          "change_id",
+          "project",
+          "branch",
+          "topic",
+          "subject",
+          "owner",
+          "status",
+          "work_in_progress",
+          "mergeable",
+          "insertions",
+          "deletions",
+          "unresolved_comment_count",
+          "created",
+          "updated",
+          "gerrit_url",
+          "review_state",
+          "review_state_updated",
+          "next_step_owner",
+          "is_company_change",
+          "labels",
           "submit_records"
         ],
         "properties": {
@@ -531,8 +567,13 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "requested_id", "number", "project", "gerrit_url",
-          "review_state", "next_step_owner", "review_state_updated"
+          "requested_id",
+          "number",
+          "project",
+          "gerrit_url",
+          "review_state",
+          "next_step_owner",
+          "review_state_updated"
         ],
         "properties": {
           "requested_id": {
@@ -583,13 +624,20 @@
         "properties": {
           "interval": { "$ref": "#/components/schemas/TimeInterval" },
           "counts": { "$ref": "#/components/schemas/OwnerCounts" },
-          "change_numbers": { "$ref": "#/components/schemas/ChangeNumbersByOwner" }
+          "change_numbers": {
+            "$ref": "#/components/schemas/ChangeNumbersByOwner"
+          }
         }
       },
       "ReportFilters": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["projects", "owners", "include_company_changes", "company_only"],
+        "required": [
+          "projects",
+          "owners",
+          "include_company_changes",
+          "company_only"
+        ],
         "properties": {
           "projects": {
             "type": "array",
